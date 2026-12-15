@@ -250,8 +250,7 @@ final class AppModel {
         // One item per file, so the run's event indices match this list (the runner deduplicates the same way).
         let batch = InputItem.unique(batch)
         // `{preset}` names the preset the run uses (a service or link runs a preset that isn't selected).
-        guard !isRunning, !batch.isEmpty else { return .busy }
-        guard !refusedForUpdate() else { return .busy }
+        guard !isRunning, !batch.isEmpty, !refusedForUpdate() else { return .busy }
         // Extra outputs' folders resolved once (moved ones followed) and unconfirmed ones asked for again.
         guard let (pipeline, variantFolders) = confirmVariantFolders(pipeline, named: presetName) else {
             return .noAccess
