@@ -21,6 +21,9 @@ final class QuitCoordinator {
     /// The last answer `shouldTerminate` gave, cleared before a quit the app starts: nil afterwards means AppKit
     /// refused without asking (a sheet still attached).
     private var lastAnswer: QuitAnswer?
+    /// "Stop and Quit" was already chosen in `requestQuit` (asked before the update sheets were put away, so a
+    /// cancelled quit leaves an offer and its download alone); `shouldTerminate` doesn't ask again.
+    private var confirmedAhead = false
 
     private var model: AppModel? { ExternalActions.shared.model }
     private var jobs: JobsController { JobsController.shared }
@@ -51,7 +54,7 @@ final class QuitCoordinator {
     private func decide() -> QuitAnswer {
         if isStopping { return .later }
         guard let question = QuitPolicy.question(for: work) else { return .now }
-        guard confirm(question) else { return .cancel }
+        guard confirmedAhead || confirm(question) else { return .cancel }
         isStopping = true
         // Only a manual batch's journal is forgotten; a job-only quit keeps any pending resume offer.
         let manual = manualRunning
@@ -70,12 +73,20 @@ final class QuitCoordinator {
     func requestQuit() -> Bool {
         // Another sheet keeps the app open anyway: the update sheets stay as they are then.
         if !otherSheetAttached {
-            guard UpdateController.shared.putAwayForQuit() else {
-                if let question = QuitPolicy.question(for: work) { _ = confirm(question) }
-                return false
+            // Asked first (while installing: only "Wait"), so a cancelled quit changes nothing.
+            if let question = QuitPolicy.question(for: work) {
+                guard confirm(question) else { return false }
+                confirmedAhead = true
             }
+            defer { confirmedAhead = false }
+            guard UpdateController.shared.putAwayForQuit() else { return false }
             endUpdateSheets()
+            return terminate()
         }
+        return terminate()
+    }
+
+    private func terminate() -> Bool {
         lastAnswer = nil
         NSApp.terminate(nil)
         return !QuitPolicy.quitWasRefused(answer: lastAnswer)

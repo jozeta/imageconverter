@@ -62,6 +62,12 @@ extension AppModel {
         }.value
     }
 
+    /// Run's checks in order: the update's hold first (a refused run must not discard the interrupted batch), the
+    /// extra outputs, then "Discard the interrupted batch?".
+    func mayStartRun() -> Bool {
+        !refusedForUpdate() && variantsCanRun() && confirmDiscardingInterruptedRun()
+    }
+
     /// While an update installs and the app relaunches no run starts (Core `InstallActivity`); says so in a toast.
     func refusedForUpdate() -> Bool {
         guard let reason = UpdateController.shared.installActivity.newWorkRefusal else { return false }

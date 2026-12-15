@@ -96,6 +96,13 @@ final class JobsController {
     func start() {
         guard !started else { return }
         started = true
+        // The update's hold on new work switched watchers and schedules off; when it ends without a quit they start
+        // again (catching up on what arrived meanwhile) and waiting runs go.
+        UpdateController.shared.installActivity.onRelease = { [weak self] in
+            guard let self else { return }
+            armAll()
+            perform(coordinator.startReady(allowed: mayRun))
+        }
         reload()
         ImageconverterShortcuts.parametersChanged()
         let summaries = history.summaries()

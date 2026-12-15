@@ -93,6 +93,35 @@ final class CommitRecoveryTests: XCTestCase {
         XCTAssertEqual(leftovers, ["photo.jpg"])
     }
 
+    /// The original left under the commit's own temp name with the destination taken: it is given a name the
+    /// temp clean-up never touches (`photo (original).jpg`), and the note names that.
+    func testOriginalStrandedUnderATempNameGetsAKeptName() throws {
+        let destination = try write("other", to: root.appendingPathComponent("photo.jpg"))
+        let stranded = try write("original", to: root.appendingPathComponent(".imageconverter-\(UUID().uuidString).tmp"))
+
+        let note = FileCommitter.recoverOriginal(after: replaceError(originalAt: stranded as NSURL), at: destination)
+
+        let kept = root.appendingPathComponent("photo (original).jpg")
+        XCTAssertEqual(try Data(contentsOf: kept), Data("original".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stranded.path))
+        XCTAssertTrue(note?.contains(kept.path) == true, note ?? "nil")
+        FileCommitter.cleanUp(in: [root])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    /// The kept name never replaces anything: a taken `(original)` name moves on to `(original 2)`.
+    func testKeptNameForAStrandedOriginalNeverReplaces() throws {
+        let destination = try write("other", to: root.appendingPathComponent("photo.jpg"))
+        _ = try write("older", to: root.appendingPathComponent("photo (original).jpg"))
+        let stranded = try write("original", to: root.appendingPathComponent(".imageconverter-\(UUID().uuidString).tmp"))
+
+        _ = FileCommitter.recoverOriginal(after: replaceError(originalAt: stranded as NSURL), at: destination)
+
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("photo (original).jpg")), Data("older".utf8))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("photo (original 2).jpg")),
+                       Data("original".utf8))
+    }
+
     // MARK: Name placeholders (C2)
 
     /// The forced exit between "create placeholder" and "rename over it" no longer leaves an empty file.

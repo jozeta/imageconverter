@@ -229,6 +229,8 @@ final class ExternalActions {
         if let interrupted { questions.append(interrupted) }
         try await ExternalRequests.confirmAll(questions) {}
         guard !model.isRunning else { throw ExternalRequestError.busy }
+        // Before the interrupted batch is given up below: a run refused for the update must not discard it.
+        try Self.checkNotUpdating()
         let files = plan.files
         let items = await Task.detached(priority: .userInitiated) { InputCollector.collect(files) }.value
         guard !items.isEmpty else { throw ExternalRequestError.noFiles }
@@ -244,11 +246,21 @@ final class ExternalActions {
                 }
                 switch started {
                 case .started: break
-                case .busy: continuation.resume(throwing: ExternalRequestError.busy)
+                case .busy: continuation.resume(throwing: Self.busyError)
                 case .noAccess: continuation.resume(throwing: ExternalRequestError.noFolderAccess)
                 }
             }
         }
+    }
+
+    /// An update is installing (`InstallActivity`): scripts, services and links are refused with that reason.
+    static func checkNotUpdating() throws {
+        if UpdateController.shared.installActivity.newWorkRefusal != nil { throw ExternalRequestError.updating }
+    }
+
+    /// Why `startRun` answered busy: the update's hold, or another run.
+    static var busyError: ExternalRequestError {
+        UpdateController.shared.installActivity.newWorkRefusal != nil ? .updating : .busy
     }
 
     func reportProblem(_ error: Error, title: String) {

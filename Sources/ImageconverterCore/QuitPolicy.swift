@@ -110,8 +110,17 @@ public final class InstallActivity {
     /// Why new work can't start now, or nil.
     public var newWorkRefusal: String? { holding ? Self.holdMessage : nil }
 
+    /// Called on the main actor each time a hold ends (not when nothing was held): the app re-arms the job watchers
+    /// and schedules the hold switched off.
+    public var onRelease: (() -> Void)?
+
     public func holdNewWork() { holding = true }
-    public func releaseNewWork() { holding = false }
+
+    public func releaseNewWork() {
+        guard holding else { return }
+        holding = false
+        onRelease?()
+    }
 
     public func perform<T>(_ body: () async throws -> T) async rethrows -> T {
         depth += 1
@@ -120,7 +129,7 @@ public final class InstallActivity {
         do {
             return try await body()
         } catch {
-            holding = false
+            releaseNewWork()
             throw error
         }
     }

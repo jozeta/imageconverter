@@ -155,6 +155,23 @@ final class LedgerLogTests: XCTestCase {
         XCTAssertEqual(ledger.fingerprints, [source])
     }
 
+    /// A torn last line (a crash or a short write) is cut off by the next append instead of being joined to it.
+    func testAnAppendAfterATornLineKeepsTheLedgerReadable() throws {
+        try store.logCompletedItem(id: id, processed: source, outputs: [])
+        let handle = try FileHandle(forWritingTo: store.ledgerLogURL(for: id))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"processed":{"path":"/x/b.jpg","si"#.utf8))
+        try handle.close()
+        let second = FileFingerprint(path: "/x/c.jpg", size: 3, modified: 4)
+
+        try store.logCompletedItem(id: id, processed: second, outputs: [output])
+
+        let ledger = try store.loadLedger(id: id)
+        XCTAssertEqual(Set(ledger.fingerprints.map(\.path)), ["/x/a.jpg", "/x/c.jpg"])
+        XCTAssertTrue(ledger.isSettled(output))
+        XCTAssertNoThrow(try store.updateLedger(id: id) { _ in })
+    }
+
     func testACorruptCompleteLineMakesTheLedgerUnreadable() throws {
         try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
         try Data("{\"processed\":{\"path\":\"relative\",\"size\":1,\"modified\":1},\"outputs\":[]}\n".utf8)

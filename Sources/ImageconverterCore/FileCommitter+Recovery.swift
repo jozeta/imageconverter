@@ -47,7 +47,35 @@ extension FileCommitter {
             // moveItem never replaces: it fails when something took the name meanwhile.
             if (try? FileManager.default.moveItem(at: stranded, to: destination)) != nil { return nil }
         }
-        return "The original is now at \(stranded.path)."
+        // Under a temp name the original would be deleted by the next temp clean-up: give it a kept name.
+        let location = isTempFileName(stranded.lastPathComponent)
+            ? keptName(for: stranded, beside: destination) ?? stranded : stranded
+        return "The original is now at \(location.path)."
+    }
+
+    /// Moves the original stranded at `stranded` to `<name> (original).<ext>` (then `(original 2)`, …) next to
+    /// `destination`, never replacing anything. Nil when no name could be taken.
+    static func keptName(for stranded: URL, beside destination: URL) -> URL? {
+        let folder = destination.deletingLastPathComponent()
+        let base = destination.deletingPathExtension().lastPathComponent
+        let ext = destination.pathExtension
+        for number in 1...20 {
+            let label = number == 1 ? "original" : "original \(number)"
+            var target = folder.appendingPathComponent("\(base) (\(label))")
+            if !ext.isEmpty { target.appendPathExtension(ext) }
+            let result = stranded.withUnsafeFileSystemRepresentation { from in
+                target.withUnsafeFileSystemRepresentation { into -> Int32 in
+                    guard let from, let into else { return EINVAL }
+                    return renamex_np(from, into, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+                }
+            }
+            if result == 0 { return target }
+            if result == EEXIST { continue }
+            // No exclusive rename on this volume: moveItem refuses a taken name too.
+            if (try? FileManager.default.moveItem(at: stranded, to: target)) != nil { return target }
+            if !FileManager.default.fileExists(atPath: target.path) { return nil }
+        }
+        return nil
     }
 
     // MARK: Name placeholders

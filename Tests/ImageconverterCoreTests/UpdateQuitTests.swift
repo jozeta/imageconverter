@@ -38,6 +38,27 @@ final class UpdateQuitTests: XCTestCase {
         XCTAssertEqual(AutomationError.updating.message, InstallActivity.holdMessage)
     }
 
+    /// Ending the hold tells the app once (it re-arms the job watchers the hold switched off), also when the
+    /// install fails; releasing when nothing was held says nothing.
+    @MainActor
+    func testEndingTheHoldIsAnnouncedOnce() async {
+        struct Failure: Error {}
+        let activity = InstallActivity()
+        var released = 0
+        activity.onRelease = { released += 1 }
+
+        activity.releaseNewWork()
+        XCTAssertEqual(released, 0)
+        activity.holdNewWork()
+        activity.releaseNewWork()
+        activity.releaseNewWork()
+        XCTAssertEqual(released, 1)
+        _ = try? await activity.perform { throw Failure() }
+        XCTAssertEqual(released, 2)
+        _ = await activity.perform { 1 }
+        XCTAssertEqual(released, 2)
+    }
+
     func testRelaunchRefusedWhileAnythingRuns() {
         XCTAssertEqual(UpdateInstallPlan.canRelaunch(isRunning: false), .allowed)
         XCTAssertEqual(UpdateInstallPlan.canRelaunch(isRunning: true),

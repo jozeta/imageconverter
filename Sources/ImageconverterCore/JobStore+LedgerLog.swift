@@ -32,15 +32,30 @@ extension JobStore {
         ledgerLock.lock()
         defer { ledgerLock.unlock() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let descriptor = open(ledgerLogURL(for: id).path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
+        let descriptor = open(ledgerLogURL(for: id).path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             throw CocoaError(.fileWriteUnknown)
         }
+        try Self.cutTornTail(descriptor, size: info.st_size)
         let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         guard written == data.count else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// A last line without its newline (a crash or a short write) would be joined to the next line into one that
+    /// isn't valid, and the ledger couldn't be read any more: it is cut back to the last complete line first.
+    private static func cutTornTail(_ descriptor: Int32, size: off_t) throws {
+        guard size > 0 else { return }
+        var last: UInt8 = 0
+        guard pread(descriptor, &last, 1, size - 1) == 1 else { throw CocoaError(.fileReadUnknown) }
+        if last == UInt8(ascii: "\n") { return }
+        guard size <= off_t(maxLedgerFileSize) else { throw CocoaError(.fileReadTooLarge) }
+        var bytes = [UInt8](repeating: 0, count: Int(size))
+        guard pread(descriptor, &bytes, bytes.count, 0) == bytes.count else { throw CocoaError(.fileReadUnknown) }
+        let keep = bytes.lastIndex(of: UInt8(ascii: "\n")).map { off_t($0 + 1) } ?? 0
+        guard ftruncate(descriptor, keep) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
     /// Applies the log's complete lines in order. A complete line that isn't a valid item makes the ledger
