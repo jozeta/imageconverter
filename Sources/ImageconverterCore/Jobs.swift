@@ -235,14 +235,15 @@ public enum JobSchedule {
 }
 
 /// Jobs as `jobs/<id>.json` (through the hardened `TemplateStore`) and their processed-file ledgers as
-/// `jobs/<id>.ledger.json` (the store skips those: their names aren't UUIDs).
+/// `jobs/<id>.ledger.json` plus, while a run is going (or after one was interrupted), its per-item log
+/// `jobs/<id>.ledger.log` (see `JobStore+LedgerLog`; the store skips both: their names aren't UUIDs).
 public final class JobStore: @unchecked Sendable {
     /// 100 000 inputs and 100 000 outputs with long paths fit; anything larger is not ours.
     static let maxLedgerFileSize = 256 * 1_048_576
 
     public let directory: URL
     private let templates: TemplateStore<JobSettings>
-    private let ledgerLock = NSLock()
+    let ledgerLock = NSLock()
 
     public init(directory: URL = TemplateStore<JobSettings>.defaultDirectory(folder: "jobs")) {
         self.directory = directory
@@ -293,8 +294,9 @@ public final class JobStore: @unchecked Sendable {
         directory.appendingPathComponent("\(id.uuidString).ledger.json", isDirectory: false)
     }
 
-    /// The job's ledger; empty when there is none yet. Throws when one exists but can't be trusted, so a
-    /// job never silently reprocesses (and in overwrite mode re-compresses) every file.
+    /// The job's ledger with the items its per-item log holds; empty when there is none yet. Throws when one
+    /// exists but can't be trusted, so a job never silently reprocesses (and in overwrite mode re-compresses)
+    /// every file.
     public func loadLedger(id: UUID) throws -> ProcessedLedger {
         ledgerLock.lock()
         defer { ledgerLock.unlock() }
@@ -305,13 +307,17 @@ public final class JobStore: @unchecked Sendable {
         let url = ledgerURL(for: id)
         // lstat: a dangling link is still "there" (and then rejected), only a missing file means "none yet".
         var info = stat()
-        if lstat(url.path, &info) != 0, errno == ENOENT { return ProcessedLedger() }
-        let data = try StoredFile.readData(url, maxSize: Self.maxLedgerFileSize)
-        do {
-            return try JSONDecoder().decode(ProcessedLedger.self, from: data)
-        } catch {
-            throw StoredFile.decodeError(error)
+        var ledger = ProcessedLedger()
+        if !(lstat(url.path, &info) != 0 && errno == ENOENT) {
+            let data = try StoredFile.readData(url, maxSize: Self.maxLedgerFileSize)
+            do {
+                ledger = try JSONDecoder().decode(ProcessedLedger.self, from: data)
+            } catch {
+                throw StoredFile.decodeError(error)
+            }
         }
+        try applyLog(to: &ledger, id: id)
+        return ledger
     }
 
     public func saveLedger(_ ledger: ProcessedLedger, id: UUID) throws {
@@ -323,6 +329,8 @@ public final class JobStore: @unchecked Sendable {
     private func writeLedger(_ ledger: ProcessedLedger, id: UUID) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(ledger).write(to: ledgerURL(for: id), options: .atomic)
+        // Every write saves a ledger read with the log applied (or one that replaces it all): the log is in it now.
+        try removeLog(id: id)
     }
 
     /// Reads the ledger as it is now, applies `change` and saves it, under one lock: a run records its results
@@ -366,6 +374,7 @@ public final class JobStore: @unchecked Sendable {
     public func resetLedger(id: UUID) throws {
         ledgerLock.lock()
         defer { ledgerLock.unlock() }
+        try removeLog(id: id)
         do {
             try FileManager.default.removeItem(at: ledgerURL(for: id))
         } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {

@@ -198,4 +198,7 @@ struct BatchHooks: Sendable {
     var altText: any AltTextGenerator = AltText.standardGenerator
     /// What an extra output's unconfirmed chosen folder does (the command line passes `.trustPaths`).
     var variantFolders: VariantFolderPolicy = .confirmedOnly
+    /// Called from the collecting side as each item's files are in place (also when only trashing the original
+    /// failed), with its source and every file written for it; a job records them on its ledger at once.
+    var committed: (@Sendable (_ source: URL, _ written: [URL]) -> Void)?
 }
