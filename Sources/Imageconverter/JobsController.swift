@@ -123,9 +123,11 @@ final class JobsController {
 
     var runningCount: Int { status.values.filter(\.isRunning).count }
 
-    /// Whether an automatic run of the job may start: it exists, is switched on, and nothing is paused.
+    /// Whether an automatic run of the job may start: it exists, is switched on, nothing is paused and no update is
+    /// being installed (`InstallActivity`; the new instance catches up on watched folders when it starts).
     func mayRun(_ id: UUID) -> Bool {
-        !pausedAll && !isQuitting && (job(id)?.isEnabled ?? false)
+        !pausedAll && !isQuitting && UpdateController.shared.installActivity.newWorkRefusal == nil
+            && (job(id)?.isEnabled ?? false)
     }
 
     /// Watched and scheduled jobs that are switched on post notifications.

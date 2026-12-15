@@ -39,8 +39,8 @@ enum IntentContext {
         -> [IntentFile] {
         do {
             guard !files.isEmpty else { throw AutomationError.noFiles }
-            // Quit confirmed: refused before anything is copied (`AutomationRuns.run` checks again).
-            guard await !AutomationRuns.shared.isStopping else { throw AutomationError.quitting }
+            // Quitting or installing an update: refused before anything is copied (`AutomationRuns.run` checks again).
+            if let refusal = await AutomationRuns.shared.refusal { throw refusal }
             let scratch = try Automation.newScratchFolder(in: Automation.scratchBase)
             let inputs = try IntentInputs(files, copiesIn: scratch.appendingPathComponent("in", isDirectory: true))
             // The copies of the user's images go when the action ends; the outputs stay for the day.

@@ -62,6 +62,13 @@ extension AppModel {
         }.value
     }
 
+    /// While an update installs and the app relaunches no run starts (Core `InstallActivity`); says so in a toast.
+    func refusedForUpdate() -> Bool {
+        guard let reason = UpdateController.shared.installActivity.newWorkRefusal else { return false }
+        toasts.show(reason, type: .info)
+        return true
+    }
+
     // MARK: Interrupted batches
 
     private static var journalChecked = false
@@ -77,7 +84,8 @@ extension AppModel {
     func checkInterruptedRun() {
         let url = AppDefaults.journalURL
         Task { [weak self] in
-            let journal = await Task.detached(priority: .utility) { RunJournal.pending(at: url) }.value
+            // Not a batch another instance is still converting (the old version finishing after an update).
+            let journal = await Task.detached(priority: .utility) { RunJournal.interrupted(at: url) }.value
             guard let self, let journal, !isRunning else { return }
             if journal.remainingItems.isEmpty {
                 RunJournal.discard(at: url)

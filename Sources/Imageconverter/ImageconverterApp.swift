@@ -51,6 +51,11 @@ struct ImageconverterApp: App {
             PrivacyCommands()
             FolderAccessCommands()
             AboutCommands()
+            CommandGroup(replacing: .appTermination) {
+                // Through the coordinator: update sheets that came up by themselves would block AppKit's own Quit.
+                Button("Quit imageconverter") { QuitCoordinator.shared.requestQuitSoon() }
+                    .keyboardShortcut("q", modifiers: .command)
+            }
             CommandGroup(after: .saveItem) {
                 Button("Save Preset") { model.saveCurrent() }
                     .keyboardShortcut("s", modifiers: .command)
@@ -223,7 +228,10 @@ private struct MainWindowContent: View {
                 openWindow(id: Self.windowID)
             }
             model.checkInterruptedRunOnce()
-            UpdateController.shared.isRunning = { [model] in model.isRunning || JobsController.shared.hasActiveRuns }
+            UpdateController.shared.isRunning = { [model] in
+                model.isRunning || JobsController.shared.hasActiveRuns || AutomationRuns.shared.count > 0
+            }
+            UpdateController.shared.notify = { [model] text in model.toasts.show(text, type: .bad) }
             UpdateController.shared.launch()
             #if DEBUG
             applyDebugArguments()

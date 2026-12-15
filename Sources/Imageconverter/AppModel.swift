@@ -249,6 +249,7 @@ final class AppModel {
         let batch = InputItem.unique(batch)
         // `{preset}` names the preset the run uses (a service or link runs a preset that isn't selected).
         guard !isRunning, !batch.isEmpty else { return .busy }
+        guard !refusedForUpdate() else { return .busy }
         // Extra outputs' folders resolved once (moved ones followed) and unconfirmed ones asked for again.
         guard let (pipeline, variantFolders) = confirmVariantFolders(pipeline, named: presetName) else {
             return .noAccess
@@ -258,8 +259,8 @@ final class AppModel {
                                                     quiet: quietAccess) else {
             return .noAccess
         }
-        // The panels run a modal loop: another request may have started a run meanwhile.
-        guard !isRunning else { return .busy }
+        // The panels run a modal loop: another request may have started a run, or an update its install, meanwhile.
+        guard !isRunning, !refusedForUpdate() else { return .busy }
         runInfo = (batch.count, Date(), mode.kind.rawValue)
         isRunning = true
         let control = BatchControl(lowMemory: lowMemoryMode)

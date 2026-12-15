@@ -19,6 +19,8 @@ public enum AutomationError: Error, Equatable, Sendable {
     case cancelled
     /// The app is quitting: new actions (and Run Job waiting for a run) are refused.
     case quitting
+    /// An update is being installed and the app relaunches next (`InstallActivity`).
+    case updating
 
     public var message: String {
         switch self {
@@ -38,6 +40,7 @@ public enum AutomationError: Error, Equatable, Sendable {
         case .nothingWritten(let reason): return "No image was converted. \(reason)"
         case .cancelled: return "The action was cancelled."
         case .quitting: return "imageconverter is quitting."
+        case .updating: return InstallActivity.holdMessage
         }
     }
 }

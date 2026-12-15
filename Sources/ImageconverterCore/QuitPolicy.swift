@@ -56,21 +56,72 @@ public enum QuitPolicy {
         return "imageconverter is converting \(list). Files already written are kept; "
             + "the rest is not converted. Nothing half-written is left behind."
     }
+
+    /// Whether a quit the app started itself (the update's relaunch) didn't go ahead: AppKit refused without asking
+    /// the delegate (nil, e.g. a sheet still attached) or the delegate cancelled it. `.later` is not a refusal:
+    /// the runs are being stopped and the app quits when they have ended.
+    public static func quitWasRefused(answer: QuitAnswer?) -> Bool {
+        switch answer {
+        case nil, .cancel?: true
+        case .now?, .later?: false
+        }
+    }
+}
+
+/// The app delegate's answer to a quit (`NSApplication.TerminateReply` without AppKit).
+public enum QuitAnswer: Equatable, Sendable {
+    case now, later, cancel
+}
+
+/// How long a confirmed quit waits for the runs it stopped. Runs stop between files; a run still busy after
+/// `runLimit` (one huge image, a model download) doesn't keep the app, but saving what finished (files being
+/// committed, job ledgers, History, the error log) does, up to `saveLimit`, so a quit never loses the record of
+/// files already written.
+public enum QuitWait {
+    public static let runLimit: TimeInterval = 10
+    public static let saveLimit: TimeInterval = 60
+
+    /// `running`: a batch, job run or Shortcuts action hasn't ended; `saving`: something it finished is still being
+    /// written.
+    public static func keepWaiting(elapsed: TimeInterval, running: Bool, saving: Bool) -> Bool {
+        if saving { return elapsed < saveLimit }
+        return running && elapsed < runLimit
+    }
 }
 
 /// Whether the update installer service is working right now: set for exactly as long as `perform`'s body (the
 /// one XPC call) runs, also when it throws. Quitting asks while it is set (`RunningWork.installingUpdate`).
+///
+/// It also holds new work (a manual run, job runs, Shortcuts actions) from the service call's start until the app
+/// quits for the relaunch: a run started then would be cut off by the quit, or offered for resuming in the new
+/// instance while this one still converts it. A failed install releases it; so does the app when the old version
+/// stays on disk (`releaseNewWork`), and Relaunch holds it again (`holdNewWork`).
 @MainActor
 public final class InstallActivity {
+    nonisolated public static let holdMessage = "imageconverter is installing an update. Try again once it has restarted."
+
     private var depth = 0
+    private var holding = false
 
     public init() {}
 
     public var isInstalling: Bool { depth > 0 }
 
+    /// Why new work can't start now, or nil.
+    public var newWorkRefusal: String? { holding ? Self.holdMessage : nil }
+
+    public func holdNewWork() { holding = true }
+    public func releaseNewWork() { holding = false }
+
     public func perform<T>(_ body: () async throws -> T) async rethrows -> T {
         depth += 1
+        holding = true
         defer { depth -= 1 }
-        return try await body()
+        do {
+            return try await body()
+        } catch {
+            holding = false
+            throw error
+        }
     }
 }
