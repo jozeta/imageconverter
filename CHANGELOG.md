@@ -4,6 +4,8 @@ All notable changes to imageconverter are listed here, newest first.
 
 ## Unreleased
 
+## 1.5.3 (2026-12-15)
+
 - **The old version no longer hangs when it quits after an update** (bug fix): if something was running when Install and Relaunch quit the old copy and you chose Stop and Quit, the old copy waited forever and had to be force-quit. The quit now starts in its own turn of the app's event loop, and "could not quit" is shown only when the quit really was cancelled.
 - **Quit and logout work while an update question is showing** (bug fix): with the first-launch update question or a "Version X is available" offer up, ⌘Q, the Dock's Quit, logout, restart and shutdown were refused without a word. These sheets are now put away first (the question is asked again next time); while the update installs, quitting still only offers to wait.
 - **Nothing new starts while an update installs** (bug fix): from the installer's work until the relaunch, a manual run, a job run or a Shortcuts action is refused with "imageconverter is installing an update", running Shortcuts actions now count as running work, and Relaunch waits until nothing runs. A batch another copy of the app is still converting is never offered for resuming (the running batch now owns its journal), and a failed relaunch is shown in the main window with Relaunch still available.

@@ -8,7 +8,7 @@ on your Mac: no uploads, and no network access except the optional update check 
 For anyone who regularly prepares photos for the web, for sharing or for archiving, and is tired
 of doing it one image or one operation at a time.
 
-**Version:** 1.5.2 · **Status:** released — signed and notarized, sandboxed, works offline (only the optional update check and download, and Apple's enlargement model if you choose to download it, go online).
+**Version:** 1.5.3 · **Status:** released — signed and notarized, sandboxed, works offline (only the optional update check and download, and Apple's enlargement model if you choose to download it, go online).
 Started 2026-11-13. The full design is in
 [docs/superpowers/specs/2026-11-13-imageconverter-design.md](docs/superpowers/specs/2026-11-13-imageconverter-design.md).
 
@@ -30,6 +30,15 @@ Started 2026-11-13. The full design is in
 </table>
 
 ## What's new
+
+### 1.5.3 (2026-12-15)
+
+Bug fixes from a full bug check (details in [CHANGELOG.md](CHANGELOG.md)):
+
+- **Updates and quitting**: the old version no longer hangs when it quits for the relaunch; ⌘Q, the Dock's Quit and logout work while an update question or offer is showing; nothing new starts while an update installs, and a failed relaunch is shown in the main window.
+- **Jobs**: an interrupted job (crash, force quit, second Ctrl-C) no longer processes files it had already finished, which in Overwrite originals mode meant resizing or watermarking them twice.
+- **Never lose files**: an original that a failed in-place replace left elsewhere is moved back or kept under `name (original).ext`; no empty files are left on exFAT after a forced stop.
+- **Preview**: selecting an image is fast again with conditions that can skip images; the faces-and-text privacy check no longer piles up; filmstrip thumbnails don't stay blank; the list and Rename example update after Overwrite originals; the selection stays put when trashed originals are removed; VoiceOver reaches the histogram's Original/Result switch.
 
 ### 1.5.2 (2026-11-18)
 
