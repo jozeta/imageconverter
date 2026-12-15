@@ -30,7 +30,7 @@ final class ConditionPreviewTests: XCTestCase {
         let items = [try source("a.jpg", width: 20, height: 40), try source("b.jpg", width: 40, height: 20),
                      try source("c.jpg", width: 20, height: 40), try source("d.jpg", width: 40, height: 20)]
         let cache = ItemFactsCache()
-        let preview = await cache.preview(of: 3, in: items, pipeline: pipeline(skipPortraits))
+        let preview = await cache.preview(of: 3, in: items, pipeline: pipeline(skipPortraits, rename: true))
         XCTAssertEqual(preview?.counterIndex, 1)
         XCTAssertEqual(preview?.branches, [.otherwise])
         XCTAssertEqual(preview?.resolved.disposition, .process)
@@ -54,15 +54,15 @@ final class ConditionPreviewTests: XCTestCase {
     func testFactsAreReadOncePerFileVersion() async throws {
         let items = [try source("a.jpg", width: 20, height: 40), try source("b.jpg", width: 40, height: 20)]
         let cache = ItemFactsCache()
-        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits))
-        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits))
+        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits, rename: true))
+        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits, rename: true))
         let reads = await cache.readCount
         XCTAssertEqual(reads, 2)
         // A rewritten file is read again.
         try TestImages.write(TestImages.make(width: 50, height: 20), to: items[0].source, type: .jpeg)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)],
                                               ofItemAtPath: items[0].source.path)
-        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits))
+        _ = await cache.preview(of: 1, in: items, pipeline: pipeline(skipPortraits, rename: true))
         let again = await cache.readCount
         XCTAssertEqual(again, 3)
     }

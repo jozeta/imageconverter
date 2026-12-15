@@ -52,10 +52,13 @@ extension AppModel {
             let kept = items.filter { !missing.contains($0.source) }
             let removed = items.count - kept.count
             guard removed > 0 else { return }
+            // The selected image stays selected (it may have moved up); if it went, the next one that's left.
+            let selection = BrowserNavigation.selection(after: selectedIndex, in: items.map(\.source),
+                                                        keeping: kept.map(\.source))
             items = kept
             let remaining = Set(kept.map(\.source))
             Task { await self.factsCache.retain(only: remaining) }
-            selectedIndex = min(selectedIndex, max(kept.count - 1, 0))
+            selectedIndex = selection
             resetPreview()
             toasts.show("Removed \(removed) \(removed == 1 ? "image" : "images") whose "
                         + "\(removed == 1 ? "original was" : "originals were") moved to the Trash", type: .info)
@@ -210,17 +213,20 @@ extension AppModel {
 
     /// Loads the filmstrip thumbnail for `url` off the main actor unless it is cached; images over
     /// the pixel limit and unreadable files get no thumbnail. Evicted entries load again on demand.
+    /// A decode that finished is kept even when its cell's task was cancelled meanwhile (the cell may be back and
+    /// waiting on it), unless the list was cleared or the file rewritten since (`thumbnailEpoch` changed).
     func loadThumbnail(for url: URL) async {
+        let key = ThumbnailLoadKey(url: url, epoch: thumbnailEpoch)
         guard thumbnailCache.object(forKey: url as NSURL) == nil, !thumbnailsFailed.contains(url),
-              thumbnailsLoading.insert(url).inserted else { return }
-        defer { thumbnailsLoading.remove(url) }
+              thumbnailsLoading.insert(key).inserted else { return }
+        defer { thumbnailsLoading.remove(key) }
         let image = await Self.decodeThumbnail(url)
-        // Cancelled (the cell scrolled away or the list was cleared): don't record a failure.
-        guard !Task.isCancelled else { return }
+        guard key.epoch == thumbnailEpoch else { return }
         if let image {
             thumbnailCache.setObject(CGImageBox(image), forKey: url as NSURL)
             thumbnailTick += 1
-        } else {
+        } else if !Task.isCancelled {
+            // Cancelled (the cell scrolled away): no image, but not a failure either.
             thumbnailsFailed.insert(url)
         }
     }
@@ -241,6 +247,12 @@ extension AppModel {
 struct PreviewRendering: @unchecked Sendable {
     let outcome: PreviewOutcome
     let conditions: ConditionPreview?
+}
+
+/// A thumbnail decode in progress: the file and the `thumbnailEpoch` it was started in.
+struct ThumbnailLoadKey: Hashable {
+    let url: URL
+    let epoch: Int
 }
 
 /// Reference wrapper so `NSCache` can hold a `CGImage`.

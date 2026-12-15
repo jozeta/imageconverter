@@ -224,8 +224,9 @@ public actor PreviewRenderer {
             return .failed(reason: ConversionError.processingFailed("preview").reason)
         }
         if Task.isCancelled { return cancelled }
-        // Shown as the main output is written: a format without alpha is flattened like the encoder does (`asWritten`).
-        guard let after = fit(pipeline.asWritten(result, for: pipeline.output.format)) else {
+        // Shown as the main output is written: a format without alpha is flattened like the encoder does (`asWritten`),
+        // on the display-size copy (flattening is per pixel, so it's the same picture without a full-size copy).
+        guard let after = fit(result).map({ pipeline.asWritten($0, for: pipeline.output.format) }) else {
             return .failed(reason: ConversionError.processingFailed("preview").reason)
         }
         var ready = processed(item: item, index: index, resolved: resolved, mode: mode,
