@@ -75,6 +75,36 @@ extension Pipeline {
         }
     }
 
+    /// True when any text the batch renders per item can use the counter (`{counter}`, `{seq}`): the active
+    /// rename, the extra outputs' subfolders, and the enabled conditions' renames, subfolders, notes and applied
+    /// presets' renames (`presets` finds those). Finder tags and keywords only expand `{labels}`; watermark text
+    /// has no counter token.
+    public func usesCounter(presets: PresetLibrary) -> Bool {
+        if rename.isActive, RenameTemplate(rename.pattern).usesCounter { return true }
+        if extraOutputs.contains(where: { variant in
+            [variant.destination?.subfolderTemplate, variant.effectiveSubfolder].contains { template in
+                template.map { RenameTemplate($0).usesCounter } ?? false
+            }
+        }) { return true }
+        return steps.contains { step in
+            guard step.isEnabled, case .condition(let conditional) = step.operation else { return false }
+            return (conditional.then + conditional.otherwise).contains { $0.usesCounter(presets: presets) }
+        }
+    }
+}
+
+extension ConditionalAction {
+    /// True when the action's text, or the rename it sets, uses the counter.
+    func usesCounter(presets: PresetLibrary) -> Bool {
+        switch self {
+        case .subfolder(let template), .note(let template): return RenameTemplate(template).usesCounter
+        case .rename(let options): return RenameTemplate(options.pattern).usesCounter
+        case .preset(let link):
+            guard let rename = presets.preset(id: link.id)?.pipeline.rename, rename.isActive else { return false }
+            return RenameTemplate(rename.pattern).usesCounter
+        default: return false
+        }
+    }
 }
 
 /// Source facts for the preview, read once per file version (URL, modification date and size) and off the
@@ -159,7 +189,8 @@ public actor ItemFactsCache {
     }
 
     /// The counter index, branches and resolved pipeline of `items[index]`, as the batch would see them.
-    /// Items before it are only read when a condition can skip files. Nil when cancelled part-way or out of range.
+    /// Items before it are only read when a condition can skip files and a counter token uses their numbers
+    /// (otherwise the counter index is the position). Nil when cancelled part-way or out of range.
     public func preview(of index: Int, in items: [InputItem], pipeline: Pipeline,
                         presets: PresetLibrary = .standard) -> ConditionPreview? {
         guard items.indices.contains(index) else { return nil }
@@ -170,7 +201,7 @@ public actor ItemFactsCache {
         }
         let needs = pipeline.factNeeds
         var counter = index
-        if pipeline.canSkipByCondition {
+        if pipeline.canSkipByCondition, pipeline.usesCounter(presets: presets) {
             counter = 0
             for item in items[..<index] {
                 if Task.isCancelled { return nil }
@@ -180,6 +211,7 @@ public actor ItemFactsCache {
                 }
             }
         }
+        if Task.isCancelled { return nil }
         let facts = facts(for: items[index].source, needs: needs)
         return ConditionPreview(counterIndex: counter, branches: facts.map(pipeline.branches(for:)) ?? [],
                                 resolved: pipeline.resolved(for: facts, presets: presets))

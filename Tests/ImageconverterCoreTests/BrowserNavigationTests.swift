@@ -48,4 +48,14 @@ final class BrowserNavigationTests: XCTestCase {
         XCTAssertEqual(CompareText.saving(original: 1000, output: 1200), "+20 %")
         XCTAssertNil(CompareText.saving(original: nil, output: 10))
     }
+
+    func testSelectionFollowsTheSelectedItemWhenEarlierOnesAreRemoved() {
+        let old = ["A", "B", "C", "D"]
+        XCTAssertEqual(BrowserNavigation.selection(after: 2, in: old, keeping: ["B", "C", "D"]), 1, "C stays selected")
+        XCTAssertEqual(BrowserNavigation.selection(after: 2, in: old, keeping: ["A", "B", "D"]), 2,
+                       "C is gone: the next image, D")
+        XCTAssertEqual(BrowserNavigation.selection(after: 3, in: old, keeping: ["A", "B"]), 1, "gone at the end: the last")
+        XCTAssertEqual(BrowserNavigation.selection(after: 0, in: old, keeping: []), 0)
+        XCTAssertEqual(BrowserNavigation.selection(after: 9, in: old, keeping: ["A", "D"]), 1, "out of range: clamped")
+    }
 }

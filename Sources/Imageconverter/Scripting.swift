@@ -97,6 +97,7 @@ final class RunBatchScriptCommand: ImageconverterScriptCommand {
             guard let (model, settings) = attached() else { return nil }
             return runSuspended {
                 guard !model.isRunning else { throw ExternalRequestError.busy }
+                try ExternalActions.checkNotUpdating()
                 // Adding is asynchronous; a run straight after `add files` waits for the scan.
                 while model.isAdding { try await Task.sleep(for: .milliseconds(100)) }
                 guard !model.items.isEmpty else { throw ExternalRequestError.nothingToRun }
@@ -129,7 +130,7 @@ final class RunBatchScriptCommand: ImageconverterScriptCommand {
                         }
                         switch started {
                         case .started: break
-                        case .busy: continuation.resume(throwing: ExternalRequestError.busy)
+                        case .busy: continuation.resume(throwing: ExternalActions.busyError)
                         case .noAccess: continuation.resume(throwing: ExternalRequestError.noFolderAccess)
                         }
                     }

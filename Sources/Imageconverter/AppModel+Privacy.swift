@@ -24,6 +24,9 @@ final class PrivacyState {
     /// What the content check found per image (absent until checked, or when the analysis failed).
     var content: [URL: ContentCheckResult] = [:]
     @ObservationIgnored var contentTask: Task<Void, Never>?
+    /// The sources the running content check was started for (nil when none runs); an item-list change that keeps
+    /// them (a metadata panel edit) leaves it running instead of starting the same analysis again.
+    @ObservationIgnored var contentScanSources: Set<URL>?
     static let looksForContentKey = "privacyLooksForContent"
 }
 
@@ -72,25 +75,39 @@ extension AppModel {
     /// Switches the content check on or off; on, it checks the images that have no result yet.
     func setLooksForContent(_ isOn: Bool) {
         privacy.looksForContent = isOn
-        if isOn { startContentScan() } else { privacy.contentTask?.cancel() }
+        if isOn { startContentScan() } else { stopContentScan() }
+    }
+
+    private func stopContentScan() {
+        privacy.contentTask?.cancel()
+        privacy.contentTask = nil
+        privacy.contentScanSources = nil
     }
 
     /// Checks the batch's images for faces and text with the Redact step's detection (same resolution), off the main
-    /// actor, one image at a time. A failed check is kept and shown as such.
-    func startContentScan() {
-        privacy.contentTask?.cancel()
-        guard privacy.looksForContent else { return }
+    /// actor, one image at a time. A failed check is kept and shown as such. A check already running for the same
+    /// sources keeps running (`restart` starts it again, after results were dropped); cancelling it cancels the
+    /// image's Vision work too.
+    func startContentScan(restart: Bool = false) {
+        guard privacy.looksForContent else { return stopContentScan() }
         let current = Set(items.map(\.source))
+        if !restart, privacy.contentTask != nil, privacy.contentScanSources == current { return }
+        stopContentScan()
         privacy.content = privacy.content.filter { current.contains($0.key) }
         let todo = items.map(\.source).filter { privacy.content[$0] == nil }
         guard !todo.isEmpty else { return }
+        privacy.contentScanSources = current
         privacy.contentTask = Task { [weak self] in
             for url in todo {
                 if Task.isCancelled { return }
-                let found = await Task.detached(priority: .utility) { ContentCheck.run(url) }.value
+                let check = Task.detached(priority: .utility) { ContentCheck.run(url) }
+                let found = await withTaskCancellationHandler { await check.value } onCancel: { check.cancel() }
                 guard let self, !Task.isCancelled else { return }
                 if self.items.contains(where: { $0.source == url }) { self.privacy.content[url] = found }
             }
+            guard let self, !Task.isCancelled else { return }
+            self.privacy.contentTask = nil
+            self.privacy.contentScanSources = nil
         }
     }
 
@@ -166,10 +183,13 @@ extension AppModel {
                 thumbnailCache.removeObject(forKey: url as NSURL)
                 thumbnailsFailed.remove(url)
             }
+            rereadRewritten(Set(changed))
             // Cells reload through their task id (same URL, so `.task(id: source)` alone never re-runs).
             thumbnailEpoch += 1
             thumbnailTick += 1
             schedulePrivacyScan()
+            // The same sources, but their content results were dropped: check them again.
+            startContentScan(restart: true)
         }
     }
 

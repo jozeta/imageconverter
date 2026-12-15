@@ -186,6 +186,9 @@ public struct RenameTemplate: Equatable, Sendable {
     /// own creation or modification date.
     public var needsDate: Bool { uses(["date", "time", "datetime", "created", "modified"]) }
 
+    /// True when the pattern uses `{counter}` or `{seq}` (so its number depends on the items before it).
+    public var usesCounter: Bool { uses(["counter", "seq"]) }
+
     /// True when the pattern uses `{labels}` (so the images must be analysed).
     public var usesLabels: Bool { uses([Self.labelsToken]) }
 

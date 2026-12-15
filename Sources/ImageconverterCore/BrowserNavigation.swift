@@ -27,6 +27,16 @@ public enum BrowserNavigation {
             return min(current + columns, count - 1)
         }
     }
+
+    /// The selected index after items were removed from `old`, leaving `kept` (in order): the same item when it is
+    /// still there, else the next one that is (the last when none follows). 0 for an empty list.
+    public static func selection<T: Equatable>(after selected: Int, in old: [T], keeping kept: [T]) -> Int {
+        guard !kept.isEmpty else { return 0 }
+        guard old.indices.contains(selected) else { return min(max(selected, 0), kept.count - 1) }
+        if let same = kept.firstIndex(of: old[selected]) { return same }
+        let before = old[..<selected].filter { kept.contains($0) }.count
+        return min(before, kept.count - 1)
+    }
 }
 
 /// Texts for the comparison views.

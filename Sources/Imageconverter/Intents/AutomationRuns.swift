@@ -16,12 +16,18 @@ final class AutomationRuns {
     private(set) var isStopping = false
 
     var count: Int { running.count }
+
+    /// Why a new action can't start now: the app is quitting, or installing an update.
+    var refusal: AutomationError? {
+        if isStopping { return .quitting }
+        return UpdateController.shared.installActivity.newWorkRefusal == nil ? nil : .updating
+    }
     var isActive: Bool { !running.isEmpty || pendingHistoryWrites > 0 }
 
     /// Runs `work` as a tracked action, after the actions before it; cancelling the calling task (Shortcuts
     /// stopping it) cancels the work, or takes it out of the queue.
     func run(_ work: @escaping @Sendable () async throws -> AutomationResult) async throws -> AutomationResult {
-        if isStopping { throw AutomationError.quitting }
+        if let refusal { throw refusal }
         let id = UUID()
         let queue = self.queue
         let task = Task { try await queue.run(work) }

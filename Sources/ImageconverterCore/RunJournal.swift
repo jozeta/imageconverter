@@ -218,9 +218,14 @@ public struct RunJournal: Codable, Equatable, Sendable {
         return indices
     }
 
-    /// Deletes the journal and its completion log (after the user resumed or dismissed it).
+    /// Deletes the journal and its completion log (after the user resumed or dismissed it). A journal a running
+    /// batch owns is left alone: it belongs to that batch.
     public static func discard(at url: URL? = defaultURL) {
-        guard let url else { return }
+        guard let url, !isInUse(at: url) else { return }
+        removeFiles(at: url)
+    }
+
+    static func removeFiles(at url: URL) {
         try? FileManager.default.removeItem(at: url)
         try? FileManager.default.removeItem(at: completionLogURL(for: url))
     }
@@ -276,6 +281,9 @@ final class RunJournalWriter: @unchecked Sendable {
     private var urgentQueued = false
     private var removed = false
     private var log: FileHandle?
+    /// This run's claim on the journal; nil when another running batch owns it, and then this run keeps no journal
+    /// (it can't be resumed after a crash, but it never overwrites or deletes the other batch's).
+    private var owner: RunJournalOwner?
 
     init(url: URL, journal: RunJournal, interval: TimeInterval = 1) {
         self.url = url
@@ -283,7 +291,11 @@ final class RunJournalWriter: @unchecked Sendable {
         self.interval = interval
         done = Array(repeating: false, count: journal.items.count)
         for index in journal.completed where done.indices.contains(index) { done[index] = true }
+        owner = RunJournalOwner(for: url)
+        if owner == nil { removed = true }
     }
+
+    deinit { owner?.release() }
 
     /// Writes the current state before returning (the run's start). A journal that can't be written doesn't
     /// stop the run; it only can't be recovered.
@@ -332,15 +344,23 @@ final class RunJournalWriter: @unchecked Sendable {
         queue.sync {}
     }
 
-    /// Deletes the journal; nothing is written after this.
-    func remove() {
+    /// Deletes the journal (when this run owns it) and lets go of it; nothing is written after this.
+    func remove() { stop(deleting: true) }
+
+    /// Tests: as if the process ended without finishing the run (the journal stays, unowned).
+    func abandonForTesting() { stop(deleting: false) }
+
+    private func stop(deleting: Bool) {
         queue.sync {
             lock.lock()
             removed = true
             try? log?.close()
             log = nil
+            let owned = owner
+            owner = nil
             lock.unlock()
-            RunJournal.discard(at: url)
+            if deleting, owned != nil { RunJournal.removeFiles(at: url) }
+            owned?.release()
         }
     }
 

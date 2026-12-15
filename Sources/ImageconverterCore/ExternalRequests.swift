@@ -12,6 +12,8 @@ public enum ExternalRequestError: Error, Equatable, Sendable {
     case noOutputFolder
     case nothingToRun
     case busy
+    /// An update is installing and the app relaunches next (`InstallActivity`).
+    case updating
     case cancelled
     /// A script can't answer "Discard the interrupted batch?", so its run is refused instead.
     case interruptedBatchWaiting
@@ -49,6 +51,7 @@ public enum ExternalRequestError: Error, Equatable, Sendable {
         case .noOutputFolder: return "Choose an output folder in imageconverter first, or give one with \"to folder\"."
         case .nothingToRun: return "Add images to imageconverter first."
         case .busy: return "imageconverter is already converting. Try again when the run has finished."
+        case .updating: return InstallActivity.holdMessage
         case .cancelled: return "The conversion was cancelled."
         case .interruptedBatchWaiting:
             return "An interrupted batch is waiting; resume or discard it first."

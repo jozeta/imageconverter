@@ -35,8 +35,12 @@ final class UpdateController {
     /// Where the offer sheet is shown: the About window after Check Now, else the main window.
     private(set) var offerInAbout = false
     var showsLaunchQuestion = false
-    /// Set by the app: whether a batch or a job is running (installing is refused then).
+    /// Set by the app: whether a batch, a job run or a Shortcuts action is going (installing and relaunching are
+    /// refused then).
     @ObservationIgnored var isRunning: () -> Bool = { false }
+    /// Set by the app: shows a message in the main window (a toast), so a refused relaunch is seen there too and not
+    /// only in the About window.
+    @ObservationIgnored var notify: (_ text: String) -> Void = { _ in }
     /// Set while the installer service call runs (staging and swapping the app): quitting then only offers to wait
     /// (`QuitCoordinator`, Core `QuitPolicy`).
     @ObservationIgnored let installActivity = InstallActivity()
@@ -95,7 +99,7 @@ final class UpdateController {
         if CommandLine.arguments.contains("-debugQuitForRelaunch") {
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                UpdateInstaller.quitForRelaunch { message in self.status = .failed(message) }
+                UpdateInstaller.quitForRelaunch { message in self.relaunchFailed(message) }
             }
         }
         #endif
@@ -181,6 +185,8 @@ final class UpdateController {
                 }
                 UpdateVerifier.remove(folder)
                 if let note {
+                    // This copy keeps running until the user relaunches: work may start again meanwhile.
+                    installActivity.releaseNewWork()
                     status = .installedWithNote(note)
                 } else {
                     relaunch()
@@ -198,9 +204,40 @@ final class UpdateController {
         }
     }
 
-    /// Opens the installed app as a new instance and quits this one.
+    /// Opens the installed app as a new instance and quits this one. Refused while anything runs (the new instance
+    /// would offer a batch this one is still converting for resuming); from here until the quit nothing new starts
+    /// (`InstallActivity`). The update sheet goes first, so nothing shows it again while the app quits.
     func relaunch() {
-        UpdateInstaller.relaunch { message in self.status = .failed(message) }
+        installActivity.holdNewWork()
+        if case .refused(let reason) = UpdateInstallPlan.canRelaunch(isRunning: isRunning()) {
+            installActivity.releaseNewWork()
+            status = .installedWithNote(reason)
+            notify(reason)
+            return
+        }
+        offer = nil
+        offerInAbout = false
+        UpdateInstaller.relaunch { message in self.relaunchFailed(message) }
+    }
+
+    /// The relaunch didn't finish. The update is on disk, so Relaunch stays offered (in About) with the reason, and
+    /// the main window says it too. New work may start again only when the new version didn't open; when it did,
+    /// this copy should just be quit.
+    private func relaunchFailed(_ failure: UpdateInstaller.RelaunchFailure) {
+        if case .notOpened = failure { installActivity.releaseNewWork() }
+        status = .installedWithNote(failure.message)
+        notify("The update is installed. " + failure.message)
+    }
+
+    /// Quitting with an update sheet that came up by itself (the first-launch question, a release the launch check
+    /// found) or a waiting offer: AppKit won't quit while a sheet is attached, so these are put away first. The
+    /// question is asked again next time; an offer is dropped like Later (a download stops and is deleted). While
+    /// the installer service works nothing is put away (quitting then only offers to wait).
+    func putAwayForQuit() -> Bool {
+        if case .installing = status { return false }
+        showsLaunchQuestion = false
+        if offer != nil { later() }
+        return true
     }
 
     private func progress(received: Int64, total: Int64) {
@@ -208,7 +245,8 @@ final class UpdateController {
         status = .downloading(received: received, total: total)
     }
 
-    /// Later: closes the sheet; a download in progress is stopped and deleted.
+    /// Later: closes the sheet; a download in progress is stopped and deleted. Ignored while installing (the
+    /// sheet can't be closed then; the relaunch clears the offer itself).
     func later() {
         if case .installing = status { return }
         if case .installedWithNote = status { offer = nil; return }

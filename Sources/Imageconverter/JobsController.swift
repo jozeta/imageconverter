@@ -96,6 +96,13 @@ final class JobsController {
     func start() {
         guard !started else { return }
         started = true
+        // The update's hold on new work switched watchers and schedules off; when it ends without a quit they start
+        // again (catching up on what arrived meanwhile) and waiting runs go.
+        UpdateController.shared.installActivity.onRelease = { [weak self] in
+            guard let self else { return }
+            armAll()
+            perform(coordinator.startReady(allowed: mayRun))
+        }
         reload()
         ImageconverterShortcuts.parametersChanged()
         let summaries = history.summaries()
@@ -123,9 +130,11 @@ final class JobsController {
 
     var runningCount: Int { status.values.filter(\.isRunning).count }
 
-    /// Whether an automatic run of the job may start: it exists, is switched on, and nothing is paused.
+    /// Whether an automatic run of the job may start: it exists, is switched on, nothing is paused and no update is
+    /// being installed (`InstallActivity`; the new instance catches up on watched folders when it starts).
     func mayRun(_ id: UUID) -> Bool {
-        !pausedAll && !isQuitting && (job(id)?.isEnabled ?? false)
+        !pausedAll && !isQuitting && UpdateController.shared.installActivity.newWorkRefusal == nil
+            && (job(id)?.isEnabled ?? false)
     }
 
     /// Watched and scheduled jobs that are switched on post notifications.

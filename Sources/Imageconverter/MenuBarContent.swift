@@ -25,7 +25,7 @@ struct MenuBarContent: View {
         }
         Button("Jobs…") { show(JobsView.windowID) }
         Divider()
-        Button("Quit imageconverter") { NSApp.terminate(nil) }
+        Button("Quit imageconverter") { QuitCoordinator.shared.requestQuitSoon() }
             .keyboardShortcut("q")
     }
 

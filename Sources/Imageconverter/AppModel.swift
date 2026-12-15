@@ -111,7 +111,8 @@ final class AppModel {
         cache.countLimit = 500
         return cache
     }()
-    @ObservationIgnored var thumbnailsLoading: Set<URL> = []
+    /// Thumbnails being decoded, per `thumbnailEpoch` (a load for a rewritten file isn't blocked by the old one).
+    @ObservationIgnored var thumbnailsLoading: Set<ThumbnailLoadKey> = []
     @ObservationIgnored var thumbnailsFailed: Set<URL> = []
     @ObservationIgnored private let defaults: UserDefaults
     /// History saves still being written (`recordRun`); the quit waits for them.
@@ -206,6 +207,7 @@ final class AppModel {
         selectedIndex = 0
         thumbnailCache.removeAllObjects()
         thumbnailsFailed = []
+        thumbnailEpoch += 1  // decodes still running for the cleared items aren't cached
         compare.clear()
         resetPreview()
         cancelEstimate()
@@ -216,7 +218,7 @@ final class AppModel {
     }
 
     func run(settings: AppSettings) {
-        guard !isRunning, !isAdding, !items.isEmpty, variantsCanRun(), confirmDiscardingInterruptedRun() else { return }
+        guard !isRunning, !isAdding, !items.isEmpty, mayStartRun() else { return }
         if settings.modeKind == .newFolder, !Self.isExistingDirectory(settings.outputFolder) {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -248,7 +250,7 @@ final class AppModel {
         // One item per file, so the run's event indices match this list (the runner deduplicates the same way).
         let batch = InputItem.unique(batch)
         // `{preset}` names the preset the run uses (a service or link runs a preset that isn't selected).
-        guard !isRunning, !batch.isEmpty else { return .busy }
+        guard !isRunning, !batch.isEmpty, !refusedForUpdate() else { return .busy }
         // Extra outputs' folders resolved once (moved ones followed) and unconfirmed ones asked for again.
         guard let (pipeline, variantFolders) = confirmVariantFolders(pipeline, named: presetName) else {
             return .noAccess
@@ -258,8 +260,8 @@ final class AppModel {
                                                     quiet: quietAccess) else {
             return .noAccess
         }
-        // The panels run a modal loop: another request may have started a run meanwhile.
-        guard !isRunning else { return .busy }
+        // The panels run a modal loop: another request may have started a run, or an update its install, meanwhile.
+        guard !isRunning, !refusedForUpdate() else { return .busy }
         runInfo = (batch.count, Date(), mode.kind.rawValue)
         isRunning = true
         let control = BatchControl(lowMemory: lowMemoryMode)

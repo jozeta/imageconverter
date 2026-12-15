@@ -20,9 +20,11 @@ public enum FileCommitter {
     /// `maxCommitAttempts` names. Returns the URL actually written.
     /// The original is trashed only after the new file is in place. If trashing fails, the new
     /// file stays and `.writeFailed("Converted, but couldn't move the original to the Trash: …")`
-    /// is thrown. Every other failure removes the temp file and throws `.writeFailed`.
+    /// is thrown. Every other failure removes the temp file and throws `.writeFailed`; when a failed in-place
+    /// replace left the original elsewhere, it is moved back first (`recoverOriginal`), or the reason says where it is.
     @discardableResult
-    public static func commit(_ data: Data, for plan: PlannedOutput, trash: Trasher = systemTrash) throws -> URL {
+    public static func commit(_ data: Data, for plan: PlannedOutput, trash: Trasher = systemTrash,
+                              replaceItem: ReplaceItem = systemReplaceItem) throws -> URL {
         guard !(plan.replacesSource && plan.trashesSource) else {
             throw ConversionError.writeFailed("Invalid output plan")
         }
@@ -32,18 +34,25 @@ public enum FileCommitter {
         defer { endTemp(temp) }
 
         let written: URL
+        var keepTemp = false
         do {
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: temp, options: [.withoutOverwriting])
             if plan.replacesSource {
-                _ = try files.replaceItemAt(plan.destination, withItemAt: temp)
+                do {
+                    try replaceItem(plan.destination, temp)
+                } catch {
+                    guard let note = recoverOriginal(after: error, at: plan.destination) else { throw error }
+                    keepTemp = strandedOriginal(in: error)?.standardizedFileURL.path == temp.standardizedFileURL.path
+                    throw ConversionError.writeFailed(error.localizedDescription + " " + note)
+                }
                 written = plan.destination
             } else {
                 written = try placeExclusively(temp, at: plan.destination,
                                                naming: plan.naming ?? OutputNaming(destination: plan.destination))
             }
         } catch {
-            try? files.removeItem(at: temp)
+            if !keepTemp { try? files.removeItem(at: temp) }
             if let error = error as? ConversionError { throw error }
             throw ConversionError.writeFailed(error.localizedDescription)
         }
@@ -108,29 +117,27 @@ public enum FileCommitter {
     }
 
     /// Reserves `destination` by creating it exclusively (`O_CREAT | O_EXCL`: false when it exists), then renames
-    /// `source` over that empty placeholder of its own; the placeholder is removed when the rename fails.
-    static func renameOverPlaceholder(_ source: URL, to destination: URL) throws -> Bool {
-        let created = destination.withUnsafeFileSystemRepresentation { target -> Int32 in
-            guard let target else { return -1 }
-            let descriptor = open(target, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
-            guard descriptor >= 0 else { return errno }
-            close(descriptor)
-            return 0
-        }
-        switch created {
+    /// `source` over that empty placeholder of its own; the placeholder is removed when the rename fails. Until the
+    /// rename, the placeholder is in `placeholders`, so a forced exit removes it (`removeOwnPlaceholders`).
+    /// `beforeRename` runs between the two steps (tests).
+    static func renameOverPlaceholder(_ source: URL, to destination: URL,
+                                      beforeRename: () -> Void = {}) throws -> Bool {
+        switch placeholders.create(at: destination) {
         case 0: break
         case EEXIST: return false
         case -1: throw ConversionError.writeFailed("Invalid file name")
         case let code: throw posixFailure(code)
         }
-        let renamed = source.withUnsafeFileSystemRepresentation { origin in
-            destination.withUnsafeFileSystemRepresentation { target -> Int32 in
-                guard let origin, let target else { return -1 }
-                return rename(origin, target) == 0 ? 0 : errno
+        beforeRename()
+        let renamed = placeholders.finish(destination) {
+            source.withUnsafeFileSystemRepresentation { origin in
+                destination.withUnsafeFileSystemRepresentation { target -> Int32 in
+                    guard let origin, let target else { return -1 }
+                    return rename(origin, target) == 0 ? 0 : errno
+                }
             }
         }
         guard renamed == 0 else {
-            try? FileManager.default.removeItem(at: destination)
             throw renamed == -1 ? ConversionError.writeFailed("Invalid file name") : posixFailure(renamed)
         }
         return true

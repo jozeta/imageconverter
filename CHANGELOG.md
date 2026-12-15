@@ -4,6 +4,23 @@ All notable changes to imageconverter are listed here, newest first.
 
 ## Unreleased
 
+## 1.5.3 (2026-12-15)
+
+- **The old version no longer hangs when it quits after an update** (bug fix): if something was running when Install and Relaunch quit the old copy and you chose Stop and Quit, the old copy waited forever and had to be force-quit. The quit now starts in its own turn of the app's event loop, and "could not quit" is shown only when the quit really was cancelled.
+- **Quit and logout work while an update question is showing** (bug fix): with the first-launch update question or a "Version X is available" offer up, ⌘Q, the Dock's Quit, logout, restart and shutdown were refused without a word. These sheets are now put away first (the question is asked again next time); while the update installs, quitting still only offers to wait.
+- **Nothing new starts while an update installs** (bug fix): from the installer's work until the relaunch, a manual run, a job run or a Shortcuts action is refused with "imageconverter is installing an update", running Shortcuts actions now count as running work, and Relaunch waits until nothing runs. A batch another copy of the app is still converting is never offered for resuming (the running batch now owns its journal), and a failed relaunch is shown in the main window with Relaunch still available.
+- **Quitting waits for finished work to be saved** (bug fix): after Stop and Quit the app waits up to 10 seconds for runs to stop and up to a minute while what they finished (job ledgers, History) is still being written. A batch still running after that keeps its journal and is offered for resuming at the next launch instead of being forgotten.
+- **An interrupted job doesn't process its finished files again** (bug fix): a job's list of processed files was saved only at the end of a run, so after a crash, a force quit or a second Ctrl-C on `imageconverter jobs run`, an Overwrite originals job resized or watermarked the already-replaced originals again, and a Same folder job took its own outputs as new inputs. Each finished file is now recorded as soon as it is written (`jobs/<id>.ledger.log`).
+- **A failed in-place replace puts the original back** (bug fix): if replacing an original failed part-way and the system had moved the original elsewhere, it is now moved back (or the error says where it is) instead of being left in a temporary folder.
+- **No empty file left behind on exFAT and network volumes** (bug fix): a second Ctrl-C on the command line between reserving an output name and writing the file left an empty file under that name; it is now removed.
+- **Selecting an image is fast with a condition that can skip images** (bug fix): the preview and the Rename example analysed every earlier image to number the selected one, even when no `{counter}` or `{seq}` token used the number; with content conditions that meant hundreds of image analyses. Earlier images are now read only when a counter token is used.
+- **The privacy check for faces and text doesn't pile up** (bug fix): each edit in the metadata panel restarted the check while the previous analysis kept running; it now keeps running for the same images, and stopping it stops the analysis too.
+- **VoiceOver reaches the histogram's Original/Result switch in short windows** (accessibility fix).
+- **Filmstrip thumbnails no longer stay blank after fast scrolling** (bug fix).
+- **Less memory for the preview of transparent images saved as JPEG or BMP** (performance): the flattening onto white happens on the display-size copy instead of the full-size image.
+- **The List view and the Rename example update after Overwrite originals** (bug fix): sizes and dimensions of files rewritten in place were shown from before the run.
+- **The selected image stays selected when trashed originals are removed** (bug fix): removing earlier images moved the selection to a different image.
+
 ## 1.5.2 (2026-11-18)
 
 - **The old version quits after an update** (bug fix): after Install and Relaunch the new version opened, but the old one stayed on screen at "Installing…" and couldn't be quit, because macOS won't quit an app while a sheet is open and the update sheet still was. The app now closes its sheets before quitting, and if quitting is still refused the sheet says the update is installed instead of staying on "Installing…". The fix is in the version being replaced, so updating *to* this version from 1.5.1 or older can still leave the old copy open once: the update is installed, force-quit the old copy (⌥⌘Esc) and carry on.
