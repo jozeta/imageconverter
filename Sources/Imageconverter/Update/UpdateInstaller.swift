@@ -89,16 +89,33 @@ enum UpdateInstaller {
         }
     }
 
-    /// Opens the app now at the installed path as a new instance, then quits this one. Nothing runs (installing
-    /// was refused otherwise), so `QuitCoordinator` lets it quit at once.
-    static func relaunch(onFailure: @escaping @MainActor (String) -> Void) {
+    /// Why the relaunch didn't finish (the update itself is installed either way).
+    enum RelaunchFailure: Equatable {
+        /// The new version couldn't be opened (the system's reason).
+        case notOpened(String)
+        /// It is open, but this copy didn't quit.
+        case notQuit
+
+        var message: String {
+            switch self {
+            case .notOpened(let reason):
+                "The new version could not be opened (\(reason)). Quit imageconverter and open it again."
+            case .notQuit:
+                "The new version is open, but this copy could not quit. Quit it to finish."
+            }
+        }
+    }
+
+    /// Opens the app now at the installed path as a new instance, then quits this one. Nothing runs (installing and
+    /// relaunching were refused otherwise, and new work is held), so `QuitCoordinator` lets it quit at once.
+    static func relaunch(onFailure: @escaping @MainActor (RelaunchFailure) -> Void) {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: installedApp, configuration: configuration) { _, error in
             let message = error?.localizedDescription
             Task { @MainActor in
                 if let message {
-                    onFailure("The update is installed, but it could not be opened (\(message)). Quit and open imageconverter again.")
+                    onFailure(.notOpened(message))
                 } else {
                     quitForRelaunch(onRefused: onFailure)
                 }
@@ -107,19 +124,18 @@ enum UpdateInstaller {
     }
 
     /// Quits this instance once the new one is open. AppKit refuses to quit while a window has a sheet attached ("App
-    /// termination blocked by modal sheet"), and the update sheet is still up, so every sheet is closed first.
-    /// `terminate` returns only when quitting was refused anyway; then the sheet says so instead of staying on
-    /// "Installing…".
-    static func quitForRelaunch(onRefused: @MainActor (String) -> Void) {
+    /// termination blocked by modal sheet"), and the update sheet is still up, so every sheet is closed first. The
+    /// quit itself starts in a fresh run-loop turn (`QuitCoordinator.quit`): called from this main-actor task, a
+    /// quit that has to wait for runs would never get its answer. `onRefused` runs only when the quit really didn't
+    /// go ahead.
+    static func quitForRelaunch(onRefused: @escaping @MainActor (RelaunchFailure) -> Void) {
         closeSheets()
-        NSApp.terminate(nil)
-        onRefused("The update is installed and the new version is open, but this copy could not quit. "
-            + "Quit it to finish.")
+        QuitCoordinator.shared.quit { onRefused(.notQuit) }
     }
 
     /// Ends every attached sheet, nested ones included (a sheet's own sheet is a window in `NSApp.windows` too).
     /// Bounded, in case a sheet doesn't go away when ended.
-    private static func closeSheets() {
+    static func closeSheets() {
         for _ in 0..<4 {
             let attached = NSApp.windows.compactMap { window in window.attachedSheet.map { (window, $0) } }
             if attached.isEmpty { return }

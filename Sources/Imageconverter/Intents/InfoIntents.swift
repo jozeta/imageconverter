@@ -21,6 +21,8 @@ struct RunJobIntent: AppIntent {
         let found: Job
         do { found = try ExternalRequests.job(named: job.id, in: jobs) } catch { throw IntentFailure(error) }
         let id = found.id
+        // Installing an update: say so instead of a bare "didn't run".
+        if let refusal = await AutomationRuns.shared.refusal, refusal == .updating { throw IntentFailure(refusal) }
         switch await MainActor.run(body: { JobsController.shared }).runNowAndWait(id) {
         case .finished(let result):
             return .result(value: Automation.jobSummary(of: result, job: found.name))

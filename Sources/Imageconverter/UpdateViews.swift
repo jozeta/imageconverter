@@ -87,6 +87,7 @@ struct UpdateOfferSheet: View {
         .frame(width: 440)
         .lgSheetSurface()
         .interactiveDismissDisabled(updates.isBusy)
+        .background(UpdateSheetWindow())
     }
 }
 
@@ -118,6 +119,23 @@ struct UpdateLaunchQuestion: View {
         .frame(width: 420)
         .lgSheetSurface()
         .interactiveDismissDisabled()
+        .background(UpdateSheetWindow())
+    }
+}
+
+/// Tags the sheet window an update sheet is shown in, so quitting can put exactly these away
+/// (`QuitCoordinator.requestQuit`); AppKit won't quit while any sheet is attached.
+struct UpdateSheetWindow: NSViewRepresentable {
+    static let identifier = NSUserInterfaceItemIdentifier("imageconverter.updateSheet")
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in view?.window?.identifier = Self.identifier }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { [weak view] in view?.window?.identifier = Self.identifier }
     }
 }
 

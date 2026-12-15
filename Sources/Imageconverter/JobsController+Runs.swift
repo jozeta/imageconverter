@@ -99,6 +99,13 @@ extension JobsController {
     /// Starts a run, or queues it (merged with the job's waiting run) until the job and the shared slot are free.
     func trigger(_ id: UUID, _ request: JobRunRequest, origin: JobRunOrigin) {
         guard job(id) != nil, !isQuitting else { return }
+        // A run the user asked for while an update installs: refused with the reason (and whoever waits for it,
+        // a Run Job action, hears it didn't run).
+        if origin == .user, let reason = UpdateController.shared.installActivity.newWorkRefusal {
+            if let name = job(id)?.name { messenger?("Job \(name) didn't run. \(reason)", true) }
+            resumeWaiters(id, with: nil)
+            return
+        }
         perform(coordinator.request(id, request, origin: origin, allowed: mayRun))
     }
 

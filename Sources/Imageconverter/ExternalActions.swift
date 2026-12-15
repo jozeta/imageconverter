@@ -45,8 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The link handler, and the open-documents handler (instead of `application(_:open:)`: SwiftUI would also
-    /// open a new, empty window for every file opened while the app runs).
+    /// The link handler, the open-documents handler (instead of `application(_:open:)`: SwiftUI would also
+    /// open a new, empty window for every file opened while the app runs) and the quit handler.
     private func installURLHandler() {
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleGetURL(_:reply:)),
@@ -54,6 +54,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleOpenDocuments(_:reply:)),
             forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleQuit(_:reply:)),
+            forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+    }
+
+    /// The Dock's Quit, logout, restart and shutdown: through `QuitCoordinator.requestQuit`, which puts update sheets
+    /// that came up by themselves away first (AppKit's own handler would refuse silently while one is attached). A
+    /// quit that doesn't go ahead answers "user cancelled", so a logout stops instead of waiting.
+    @objc private func handleQuit(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        let quitting = MainActor.assumeIsolated { QuitCoordinator.shared.requestQuit() }
+        if !quitting {
+            reply.setParam(NSAppleEventDescriptor(int32: Int32(userCanceledErr)), forKeyword: keyErrorNumber)
+        }
     }
 
     @objc private func handleOpenDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
