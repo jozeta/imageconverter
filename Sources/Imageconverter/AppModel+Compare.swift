@@ -231,4 +231,17 @@ extension AppModel {
         guard !Task.isCancelled, compare.activeSources.contains(url) else { return }
         compare.summaries[url] = summary
     }
+
+    /// Files rewritten in place (same URL, see `refreshRewrittenSources`): their list rows and the rename example
+    /// read them again, since both are cached by URL.
+    func rereadRewritten(_ urls: Set<URL>) {
+        let rows = urls.filter { compare.summaries[$0] != nil }
+        for url in rows { compare.summaries[url] = nil }
+        if !rows.isEmpty { Task { [weak self] in for url in rows { await self?.loadSummary(for: url) } } }
+        if let source = exampleSource?.url, urls.contains(source) { exampleSource = nil }
+        if let item = exampleCache?.key.exampleItem, urls.contains(item) {
+            exampleCache = nil
+            Task { [weak self] in await self?.refreshRenameExample() }
+        }
+    }
 }

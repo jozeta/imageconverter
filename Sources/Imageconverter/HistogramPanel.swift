@@ -126,26 +126,17 @@ struct HistogramPanel: View {
                         .foregroundStyle(LadaGlass.Colors.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                // Compact (a short stage): which image is measured, in place of the picker; a click switches it.
-                if layout.compact {
-                    Button { state.source = state.source == .result ? .original : .result } label: {
-                        Text(state.source.title)
-                            .font(LadaGlass.Typography.label)
-                            .foregroundStyle(LadaGlass.Colors.muted)
-                            .padding(LadaGlass.Spacing.xxs)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Histogram of the \(state.source.title.lowercased()); click to measure the "
-                          + (state.source == .result ? "original" : "result"))
-                    .accessibilityLabel("Histogram of the \(state.source.title.lowercased())")
-                    .accessibilityHint("Switches between the original and the result")
-                }
             }
             .frame(width: layout.chartSize.width, height: layout.chartSize.height)
             .background(LadaGlass.Colors.code, in: RoundedRectangle(cornerRadius: LadaGlass.Radius.small))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(histogram.map { "Histogram of the \(state.source.title.lowercased()): highlights "
                 + "\(Self.percent($0.highlightFraction)), shadows \(Self.percent($0.shadowFraction))" } ?? emptyText)
+            // Compact (a short stage): which image is measured, in place of the picker; a click switches it. An
+            // overlay after the chart's accessibility element, so VoiceOver still reaches the button.
+            .overlay(alignment: .topLeading) {
+                if layout.compact { sourceSwitch(state) }
+            }
             HStack(spacing: LadaGlass.Spacing.xs) {
                 clipChip("Highlights", fraction: histogram?.highlightFraction, clipped: histogram?.isHighlightClipped)
                 clipChip("Shadows", fraction: histogram?.shadowFraction, clipped: histogram?.isShadowClipped)
@@ -158,6 +149,21 @@ struct HistogramPanel: View {
         .help("Measured on the preview image (at most 1024 px on the long side), not on the full-size file. "
               + "Highlights: pixels with a channel at 255; shadows: pixels with all channels at 0. "
               + "Measured in sRGB, so wide-gamut (Display P3) colours beyond sRGB show as clipped.")
+    }
+
+    /// The compact layout's Original/Result switch, shown over the chart's top-left corner.
+    private func sourceSwitch(_ state: HistogramState) -> some View {
+        Button { state.source = state.source == .result ? .original : .result } label: {
+            Text(state.source.title)
+                .font(LadaGlass.Typography.label)
+                .foregroundStyle(LadaGlass.Colors.muted)
+                .padding(LadaGlass.Spacing.xxs)
+        }
+        .buttonStyle(.plain)
+        .help("Histogram of the \(state.source.title.lowercased()); click to measure the "
+              + (state.source == .result ? "original" : "result"))
+        .accessibilityLabel("Histogram of the \(state.source.title.lowercased())")
+        .accessibilityHint("Switches between the original and the result")
     }
 
     private var shownHistogram: ImageHistogram? {

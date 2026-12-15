@@ -111,7 +111,8 @@ final class AppModel {
         cache.countLimit = 500
         return cache
     }()
-    @ObservationIgnored var thumbnailsLoading: Set<URL> = []
+    /// Thumbnails being decoded, per `thumbnailEpoch` (a load for a rewritten file isn't blocked by the old one).
+    @ObservationIgnored var thumbnailsLoading: Set<ThumbnailLoadKey> = []
     @ObservationIgnored var thumbnailsFailed: Set<URL> = []
     @ObservationIgnored private let defaults: UserDefaults
     /// History saves still being written (`recordRun`); the quit waits for them.
@@ -206,6 +207,7 @@ final class AppModel {
         selectedIndex = 0
         thumbnailCache.removeAllObjects()
         thumbnailsFailed = []
+        thumbnailEpoch += 1  // decodes still running for the cleared items aren't cached
         compare.clear()
         resetPreview()
         cancelEstimate()
