@@ -73,11 +73,9 @@ public enum JobRunner {
             return finish(BatchReport(), total: 0, selection: selection, problem: nil)
         }
 
-        let batch = await BatchRunner.run(selection.items, pipeline: pipeline, mode: job.output, maxPixels: maxPixels,
-                                          concurrency: concurrency, memoryBudgetPixels: memoryBudgetPixels,
-                                          // Nobody can be asked in the background: an extra output whose folder this
-                                          // app can't confirm isn't written (a note says so; `.confirmedOnly`).
-                                          trash: trash, presets: library, progress: progress)
+        let batch = await process(selection, job: job, pipeline: pipeline, store: store, maxPixels: maxPixels,
+                                  concurrency: concurrency, memoryBudgetPixels: memoryBudgetPixels, trash: trash,
+                                  presets: library, progress: progress)
         // Extra outputs the job's pipeline (or its preset's) couldn't load are named on every run that does work.
         var problems = pipeline.loadNotes.notes.map { $0 + "." }
         let (gaveUp, ledgerProblem) = record(batch, selection: selection, loaded: ledger, store: store, id: job.id)
@@ -98,6 +96,30 @@ public enum JobRunner {
         }
         result.problem = problems.isEmpty ? nil : problems.joined(separator: " ")
         return result
+    }
+
+    /// Runs the selected files through `BatchRunner`. Nobody can be asked in the background: an extra output whose
+    /// folder this app can't confirm isn't written (a note says so; `.confirmedOnly`). Each item whose files are in
+    /// place goes on the ledger's per-item log at once (`JobStore.logCompletedItem`), with the same fingerprints
+    /// `update` records at the end, so a run that never gets to its final save (a crash, a forced quit) still
+    /// leaves its finished files settled.
+    static func process(
+        _ selection: Selection, job: Job, pipeline: Pipeline, store: JobStore, maxPixels: Int = 250_000_000,
+        concurrency: Int = ProcessInfo.processInfo.activeProcessorCount,
+        memoryBudgetPixels: Int = BatchRunner.defaultMemoryBudgetPixels, trash: @escaping Trasher = systemTrash,
+        presets: PresetLibrary = .builtInsOnly, progress: @escaping @Sendable (BatchProgress) -> Void = { _ in }
+    ) async -> BatchReport {
+        var hooks = BatchHooks()
+        let fingerprints = selection.fingerprints
+        let id = job.id
+        hooks.committed = { source, written in
+            guard let processed = fingerprints[source] else { return }
+            // Best effort: the end of the run records everything again; only an interrupted run needs the log.
+            try? store.logCompletedItem(id: id, processed: processed, outputs: written.compactMap(FileFingerprint.of))
+        }
+        return await BatchRunner.run(selection.items, pipeline: pipeline, mode: job.output, maxPixels: maxPixels,
+                                     concurrency: concurrency, memoryBudgetPixels: memoryBudgetPixels, trash: trash,
+                                     presets: presets, hooks: hooks, progress: progress)
     }
 
     /// Records the run on the ledger as it is now (a reset or a folder rebase during the run is kept). Returns the

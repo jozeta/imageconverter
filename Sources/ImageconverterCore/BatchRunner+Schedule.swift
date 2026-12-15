@@ -307,12 +307,14 @@ final class BatchScheduler {
         case .success(let item?):
             let written = attempts[index] > 1 ? item.addingNote(BatchRunner.retriedNote) : item
             outcomes[index] = .success(written)
+            settings.hooks.committed?(plan.plans[index].item.source, [written.url] + written.extras.map(\.url))
             finish(index, .done, result: result, outputBytes: written.outputBytes)
             writer?.markCompleted(plan.planIndices[index])
         case .failure(let error) where error.outputWasCommitted:
             // Written, only the Trash failed: done with a warning, as the final report lists it (not a failure in
             // the live count), and resuming would convert it again into `name_2`.
             outcomes[index] = .failure(error)
+            settings.hooks.committed?(plan.plans[index].item.source, [plan.plans[index].destination])
             finish(index, .done, result: result, outputBytes: BatchRunner.fileSize(plan.plans[index].destination))
             writer?.markCompleted(plan.planIndices[index])
         case .failure(let error):
